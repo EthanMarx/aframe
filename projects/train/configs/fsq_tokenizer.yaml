@@ -1,0 +1,110 @@
+# Trains a tokenizer: an autoencoder that turns whitened signals into discrete
+# tokens. Signals have no noise added, and the background only provides the
+# ASDs that they're whitened with.
+#
+# commented args represent values filled out
+# by train task at run time. To build a functional
+# standalone config, add these in
+
+model:
+  class_path: train.model.FSQTokenizer
+  init_args:
+    # architecture
+    arch:
+      class_path: architectures.autoencoder.FSQAutoencoder
+      init_args:
+        # 8 * 5 * 5 * 5 = 1000 tokens
+        levels: [8, 5, 5, 5]
+        # 16 samples per token
+        layers: [2, 2, 2]
+        kernel_size: 7
+        # tokenize each interferometer separately
+        per_ifo: true
+
+    # optimization params
+    weight_decay: 0.0001
+    learning_rate: 0.001
+    pct_lr_ramp: 0.02
+data:
+  class_path: train.data.autoencoder.CleanSignalAframeDataset
+  init_args:
+    # loading args
+    # background_dir:
+    # waveforms_dir:
+    # ifos:
+
+    # dataloading args
+    batch_size: 64
+    batches_per_epoch: 250
+    num_files_per_batch: 10
+    # Used for loading waveforms from disk
+    chunks_per_epoch: 1
+    chunk_size: 10000
+
+    # preprocessing args
+    # kernel_length:
+    asd_length: 8
+    # fduration:
+    # highpass:
+    # lowpass:
+    fftlength: null
+
+    # augmentation args
+    # samples without a waveform are zero, so that silence gets a token
+    waveform_prob: 0.9
+    left_pad: 0.25
+    right_pad: 0.05
+    snr_sampler:
+      class_path: ml4gw.distributions.LogUniform
+      init_args:
+        low: 4
+        high: 100
+    # See train.yaml for loading waveforms from disk vs generating them
+    waveform_sampler:
+      class_path: train.data.waveforms.WaveformLoader
+    # Extrinsic parameter distributions
+    dec:
+      class_path: ml4gw.distributions.Cosine
+    psi:
+      class_path: torch.distributions.Uniform
+      init_args:
+        low: 0
+        high: 3.14159
+        validate_args: false
+    phi:
+      class_path: torch.distributions.Uniform
+      init_args:
+        low: 0
+        high: 6.28318
+        validate_args: false
+    # validation args
+    valid_stride: 0.5
+    num_valid_views: 3
+    # the background isn't used, so this only sets the number of batches
+    valid_livetime: 3600
+trainer:
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      name: lightning_logs
+      flush_logs_every_n_steps: 10
+  callbacks:
+    # custom model checkpoint for saving and
+    # exporting best model at end of training
+    # that will be used for downstream export
+    - class_path: train.callbacks.ModelCheckpoint
+      init_args:
+        monitor: "valid_loss"
+        mode: "min"
+        save_top_k: 1
+        save_last: true
+        auto_insert_metric_name: false
+    - class_path: train.callbacks.SaveAugmentedBatch
+  # devices: set by the pipeline from train_gpus / train_num_gpus
+  precision: bf16-mixed
+  gradient_clip_val: 1.0
+  accelerator: auto
+  max_epochs: 40
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 20
+  benchmark: true

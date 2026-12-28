@@ -6,3 +6,4 @@ from .supervised import (
     SupervisedMultiModalAframe,
     SupervisedTimeSpectrogramAframe,
 )
+from .tokenizer import FSQTokenizer

@@ -610,9 +610,23 @@ class BaseAframeDataset(pl.LightningDataModule):
             X = X[::step][: len(signals)]
             asd = asd[::step][: len(signals)]
 
-        # create `num_view` instances of the injection on top of
-        # the background, each showing a different, overlapping
-        # portion of the signal
+        X_inj = self.inject_views(X, signals)
+
+        return X, X_inj, asd
+
+    def inject_views(self, X: Tensor, signals: Tensor) -> Tensor:
+        """
+        Create `num_valid_views` instances of the signals on top of the
+        background, each showing a different, overlapping portion of
+        the signal.
+
+        Args:
+            X: Background kernels
+            signals: Signals to inject, one per kernel
+
+        Returns:
+            Injected kernels, with a leading dimension for the views
+        """
         kernel_size = self.unwhitened_kernel_size
         signals = self.slice_waveforms(signals)
         max_start = kernel_size - self.left_pad_size - self.right_pad_size
@@ -629,9 +643,7 @@ class BaseAframeDataset(pl.LightningDataModule):
             start = max_start - int(i * step)
             injected = X + signals[..., start : start + kernel_size]
             X_inj.append(injected)
-        X_inj = torch.stack(X_inj)
-
-        return X, X_inj, asd
+        return torch.stack(X_inj)
 
     def val_dataloader(self) -> ZippedDataset:
         """

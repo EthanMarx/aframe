@@ -84,6 +84,56 @@ class TimeSlideAUROC(Metric):
         return self.metric(y_pred, y)
 
 
+class RelativeSquaredError(Metric):
+    """
+    Fraction of the target's energy that a prediction misses: the summed
+    squared error, divided by the summed square of the target.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        for name in ("error", "energy"):
+            self.add_state(name, torch.tensor(0.0), dist_reduce_fx="sum")
+
+    def update(self, preds: torch.Tensor, target: torch.Tensor) -> None:
+        self.error += (preds - target).square().sum()
+        self.energy += target.square().sum()
+
+    def compute(self) -> torch.Tensor:
+        return self.error / self.energy
+
+
+class CodebookUsage(Metric):
+    """
+    How evenly a tokenizer uses its codebook.
+
+    Computes the fraction of the codebook's tokens that appear at least once,
+    and the perplexity of the tokens' distribution, which is the codebook size
+    if all of them are equally common and 1 if there's only one.
+    """
+
+    def __init__(self, codebook_size: int, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.codebook_size = codebook_size
+        self.add_state(
+            "counts",
+            torch.zeros(codebook_size, dtype=torch.long),
+            dist_reduce_fx="sum",
+        )
+
+    def update(self, tokens: torch.Tensor) -> None:
+        self.counts += torch.bincount(
+            tokens.flatten(), minlength=self.codebook_size
+        )
+
+    def compute(self) -> dict[str, torch.Tensor]:
+        probs = self.counts / self.counts.sum()
+        return {
+            "usage": (self.counts > 0).float().mean(),
+            "perplexity": torch.special.entr(probs).sum().exp(),
+        }
+
+
 class TimeSlide(torch.utils.data.IterableDataset):
     """
     Iterate through a timeseries in `stride_size * batch_size`

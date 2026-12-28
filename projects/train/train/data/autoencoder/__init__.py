@@ -1,1 +1,2 @@
 from .autoencoder import AutoencoderAframeDataset
+from .clean_signal import CleanSignalAframeDataset
