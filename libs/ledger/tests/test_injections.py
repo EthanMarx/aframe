@@ -98,6 +98,28 @@ class TestWaveformGenerator:
             (waveform_duration - right_pad) * sample_rate
         )
 
+    @pytest.mark.parametrize("mass, f_lower", [(30, 20), (100, 1899 / 200)])
+    def test_reference_frequency_is_fixed(self, mass, f_lower):
+        """
+        Heavy systems get a lower starting frequency, but the spins are
+        defined at the reference frequency, so that must never change
+        """
+        waveform = pytest.importorskip("pycbc.waveform")
+        gen = _WaveformGenerator(
+            waveform_approximant="IMRPhenomPv2",
+            sample_rate=2048,
+            waveform_duration=8,
+            right_pad=2,
+            minimum_frequency=20,
+            reference_frequency=50,
+        )
+        with patch.object(
+            waveform, "get_td_waveform", wraps=waveform.get_td_waveform
+        ) as mock:
+            gen({"mass1": mass, "mass2": mass, "distance": 1000})
+        assert mock.call_args.kwargs["f_ref"] == 50
+        assert mock.call_args.kwargs["f_lower"] == pytest.approx(f_lower)
+
 
 class TestLigoResponseSet:
     @pytest.fixture

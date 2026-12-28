@@ -563,17 +563,14 @@ class _WaveformGenerator:
 
         # https://git.ligo.org/reed.essick/gw-distributions/-/blob/master/gwdistributions/transforms/detection/waveform.py?ref_type=heads#L112 # noqa
         freq_limit = 1899.0 / (params["mass1"] + params["mass2"])
-        if self.minimum_frequency > freq_limit:
-            minimum_frequency = freq_limit
-            reference_frequency = freq_limit
-        else:
-            minimum_frequency = self.minimum_frequency
-            reference_frequency = self.reference_frequency
+        minimum_frequency = min(self.minimum_frequency, freq_limit)
 
         hp, hc = get_td_waveform(
             approximant=self.waveform_approximant,
             f_lower=minimum_frequency,
-            f_ref=reference_frequency,
+            # The cartesian spins in `params` are defined at this frequency,
+            # so it can't be lowered along with the minimum frequency
+            f_ref=self.reference_frequency,
             delta_t=1 / self.sample_rate,
             **params,
         )
