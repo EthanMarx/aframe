@@ -1,16 +1,18 @@
 import pytest
 import torch
-from architectures.pretraining import MaskedTokenTransformer
+from architectures.pretraining import (
+    MaskedTokenTransformer,
+    SupervisedTokenTransformer,
+)
 
 NUM_STEPS = 32
 
 
-def make_arch(**kwargs):
+def make_arch(cls=MaskedTokenTransformer, **kwargs):
     defaults = {
         "num_ifos": 2,
         "sample_rate": 512,
         "kernel_length": 0.5,
-        "num_tokens": 15,
         "dim": 16,
         "num_layers": 2,
         "num_heads": 2,
@@ -18,7 +20,9 @@ def make_arch(**kwargs):
         "embed_layers": [1, 1],
         "embed_kernel_size": 3,
     }
-    return MaskedTokenTransformer(**{**defaults, **kwargs}).eval()
+    if cls is MaskedTokenTransformer:
+        defaults["num_tokens"] = 15
+    return cls(**{**defaults, **kwargs}).eval()
 
 
 def test_shapes():
@@ -60,8 +64,11 @@ def test_masked_strain_is_hidden():
     assert not torch.allclose(run(X), run(other))
 
 
-def test_export_with_dynamic_batch_size():
-    arch = make_arch(num_local_layers=1)
+@pytest.mark.parametrize(
+    "cls", [MaskedTokenTransformer, SupervisedTokenTransformer]
+)
+def test_export_with_dynamic_batch_size(cls):
+    arch = make_arch(cls, num_local_layers=1)
     exported = torch.export.export(
         arch,
         (torch.randn(4, 2, 256),),
@@ -78,3 +85,17 @@ def test_export_with_dynamic_batch_size():
 def test_bad_arguments(kwargs):
     with pytest.raises(ValueError, match="must be"):
         make_arch(**kwargs)
+
+
+def test_classifier_uses_pretrained_features():
+    pretrained = make_arch(num_local_layers=1)
+    arch = make_arch(SupervisedTokenTransformer, num_local_layers=1)
+    weights = pretrained.state_dict()
+    assert set(weights) - set(arch.state_dict()) == {"mask_emb"}
+    for name in ("mask_emb", "head.weight", "head.bias"):
+        del weights[name]
+    assert not arch.load_state_dict(weights, strict=False).unexpected_keys
+
+    X = torch.randn(3, 2, 256)
+    assert arch(X).shape == (3, 1)
+    torch.testing.assert_close(arch.embed(X), pretrained.features(X).mean(1))
