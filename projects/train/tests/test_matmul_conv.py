@@ -6,7 +6,7 @@ from train.matmul_conv import MatmulConv1d
 
 @pytest.mark.parametrize("max_rows", [2**18, 100])
 @pytest.mark.parametrize(
-    "kernel_size, stride, padding",
+    "kernel, stride, pad",
     [(3, 1, 1), (3, 2, 1), (1, 2, 0), (7, 2, 3)],
 )
 def test_matmul_conv(monkeypatch, max_rows, kernel, stride, pad):
