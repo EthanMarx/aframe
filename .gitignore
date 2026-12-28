@@ -16,3 +16,7 @@ pipeline/config/test_*.yaml
 .astropy/
 .cache/
 .nv/
+
+# local runs and the environment for pipeline/profiles/local
+/runs/
+/.venv-local/

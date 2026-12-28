@@ -1,0 +1,39 @@
+# Snakemake profile for running everything on one workstation.
+#
+#     uv run aframe-init snakemake -d <run> --profile pipeline/profiles/local
+#     scripts/run_local.sh <run>
+#
+# No HTCondor or Slurm, and no containers: without a
+# `software-deployment-method`, snakemake ignores the rules' images and runs
+# them in the current environment, made by scripts/setup_local_env.sh. This
+# is what makes AMD GPUs usable, since the images hold CUDA builds of torch.
+#
+# Use inference_mode: inprocess with inference_backend: export or compile.
+# The triton mode and aoti backend need NVIDIA GPUs.
+
+executor: local
+
+config:
+  gpu_rules_local: true
+  aggregate_rules_local: true
+  # `auto` picks GPUs with nvidia-smi, which AMD machines don't have
+  train_gpus: 0
+  inference_gpus: 0
+
+cores: 6
+
+# Totals that running jobs share. One GPU, so GPU jobs run one at a time.
+# For rules that ask for more than the total mem_mb, snakemake asks for the
+# total instead, so they run alone.
+resources:
+  gpu: 1
+  mem_mb: 20000
+
+rerun-incomplete: true
+keep-going: false
+quiet:
+  - reason
+show-failed-logs: true
+
+default-resources:
+  mem_mb: 2048
