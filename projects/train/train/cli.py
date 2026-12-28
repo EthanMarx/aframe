@@ -37,11 +37,14 @@ class AframeCLI(LightningCLI):
             apply_on="parse",
         )
 
-        # pretraining also has a tokenizer, which needs the same arguments
+        # pretraining also has a tokenizer, which needs the same arguments.
+        # Links applied on parsing are ignored for models without one,
+        # unlike those applied on instantiation.
         parser.link_arguments(
-            "data.num_ifos",
+            "data.init_args.ifos",
             "model.init_args.tokenizer.init_args.num_ifos",
-            apply_on="instantiate",
+            compute_fn=len,
+            apply_on="parse",
         )
         for name in ("kernel_length", "sample_rate"):
             parser.link_arguments(
