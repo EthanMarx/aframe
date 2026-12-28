@@ -1,6 +1,8 @@
 from collections.abc import Callable
 
 import torch
+from ml4gw.distributions import PowerLaw, Sine, UniformComovingVolume
+from ml4gw.waveforms.conversion import bilby_spins_to_lalsim
 
 
 class AframePrior:
@@ -87,6 +89,103 @@ class AframePrior:
         for param, tensor in samples.items():
             log_probs += self.priors[param].log_prob(tensor).to(first.device)
         return log_probs
+
+
+class EndO3RatesAndPopsBBH(AframePrior):
+    """
+    The BBH population of `priors.priors.end_o3_ratesandpops`, for generating
+    training waveforms on the fly from the same distribution that the
+    pipeline draws validation and testing waveforms from.
+
+    Source-frame masses follow p(mass_1) ~ mass_1^-2.35 and
+    p(mass_2 | mass_1) ~ mass_2 for mass_2 < mass_1, redshifts are uniform in
+    comoving volume, and spins are isotropic with uniform magnitudes. Returns
+    detector-frame masses and lalsimulation spins.
+
+    Every waveform has the same distance, since training rescales each to a
+    sampled SNR.
+
+    Args:
+        f_ref:
+            Reference frequency in Hz, at which the spins are defined. Should
+            be the same as the waveform generator's.
+        min_mass, max_mass:
+            Bounds of both source-frame masses in solar masses
+        max_redshift:
+            Upper bound of the redshift
+        distance:
+            Luminosity distance of every waveform in Mpc
+    """
+
+    def __init__(
+        self,
+        f_ref: float,
+        min_mass: float = 5,
+        max_mass: float = 100,
+        max_redshift: float = 2,
+        distance: float = 1000,
+    ):
+        uniform = torch.distributions.Uniform
+        super().__init__(
+            priors={
+                "mass_1": PowerLaw(min_mass, max_mass, -2.35),
+                "mass_2_quantile": uniform(0, 1),
+                "redshift": UniformComovingVolume(0, max_redshift),
+                "theta_jn": Sine(),
+                "phic": uniform(0, 2 * torch.pi),
+                "a_1": uniform(0, 0.998),
+                "a_2": uniform(0, 0.998),
+                "tilt_1": Sine(),
+                "tilt_2": Sine(),
+                "phi_12": uniform(0, 2 * torch.pi),
+                "phi_jl": uniform(0, 2 * torch.pi),
+            },
+            conversion_function=self.to_waveform_parameters,
+        )
+        self.f_ref = f_ref
+        self.min_mass = min_mass
+        self.distance = distance
+
+    def to_waveform_parameters(
+        self, samples: dict[str, torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
+        mass_1 = samples["mass_1"]
+        # Inverse CDF of p(mass_2) ~ mass_2 between min_mass and mass_1
+        mass_2 = torch.sqrt(
+            self.min_mass**2
+            + samples["mass_2_quantile"] * (mass_1**2 - self.min_mass**2)
+        )
+        mass_1 = mass_1 * (1 + samples["redshift"])
+        mass_2 = mass_2 * (1 + samples["redshift"])
+
+        inclination, s1x, s1y, s1z, s2x, s2y, s2z = bilby_spins_to_lalsim(
+            samples["theta_jn"],
+            samples["phi_jl"],
+            samples["tilt_1"],
+            samples["tilt_2"],
+            samples["phi_12"],
+            samples["a_1"],
+            samples["a_2"],
+            mass_1,
+            mass_2,
+            self.f_ref,
+            samples["phic"],
+        )
+        return {
+            "mass_1": mass_1,
+            "mass_2": mass_2,
+            "chirp_mass": (mass_1 * mass_2) ** 0.6 / (mass_1 + mass_2) ** 0.2,
+            "mass_ratio": mass_2 / mass_1,
+            "distance": torch.full_like(mass_1, self.distance),
+            "phic": samples["phic"],
+            "inclination": inclination,
+            "s1x": s1x,
+            "s1y": s1y,
+            "s1z": s1z,
+            "s2x": s2x,
+            "s2y": s2y,
+            "s2z": s2z,
+        }
 
 
 class ParameterTransformer(torch.nn.Module):
