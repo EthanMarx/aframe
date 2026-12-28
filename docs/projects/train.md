@@ -84,6 +84,16 @@ You can assign various attributes to your W&B logger by uncommenting and editing
 
 Once your run is started, you can go to [wandb.ai](https://wandb.ai) and track your loss and validation score. If you don't want to track your run with W&B, just remove the first three `--trainer` arguments above. This will save your training metrics to a local CSV in the `save_dir`.
 
+#### Example: Training a tokenizer
+`projects/train/configs/fsq_tokenizer.yaml` trains an autoencoder that turns whitened strain into discrete tokens, using [Finite Scalar Quantization](https://arxiv.org/abs/2309.15505). It trains on signals without noise: the background is only used to estimate the ASDs that signals are whitened with.
+
+It takes the same arguments as the default configuration. To train it with the pipeline, set `train_config: projects/train/configs/fsq_tokenizer.yaml` in the run's `config.yaml` and request only the `train` rule, since the exported model returns a reconstruction and tokens rather than the detection statistic that inference needs.
+
+Besides the loss, validation logs
+- `valid_relative_error`: the fraction of the signals' energy that the reconstruction misses
+- `valid_codebook_usage`: the fraction of the possible tokens that are used
+- `valid_codebook_perplexity`: the effective number of tokens in use, accounting for how common each one is
+
 ### Tune
 In addition, the train project consists of a tuning script for performing a distributed hyper-parameter search with Ray Tune. 
 It is recommended that multiple GPU's are available for an efficient search.
