@@ -75,7 +75,9 @@ def compute_psds(background: Path, ifos: list[str], df: float) -> torch.Tensor:
     background = TimeSeriesDict.read(background, ifos)
     psds = []
     for ifo in ifos:
-        psd = background[ifo].psd(1 / df, window="hann", method="median")
+        # The PSD of unscaled strain underflows to 0 in single precision
+        strain = background[ifo].astype("float64")
+        psd = strain.psd(1 / df, window="hann", method="median")
         psds.append(psd.value)
     psds = torch.tensor(np.stack(psds), dtype=torch.float64)
     return psds
