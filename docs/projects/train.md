@@ -94,6 +94,20 @@ Besides the loss, validation logs
 - `valid_codebook_usage`: the fraction of the possible tokens that are used
 - `valid_codebook_perplexity`: the effective number of tokens in use, accounting for how common each one is
 
+#### Example: Pretraining on a tokenizer's tokens
+`projects/train/configs/fsq_pretraining.yaml` trains a transformer to predict the tokens of the clean signal within noisy strain, part of which is hidden from it. It needs a trained tokenizer, whose checkpoint is given by
+```
+--model.tokenizer_checkpoint <tokenizer save_dir>/best.ckpt
+```
+The tokenizer's architecture and the preprocessing arguments must be the ones it was trained with. The exported model returns the logits of each token, not a detection statistic, so it can't be used for inference.
+
+Validation hides the same parts of the same strain every epoch, and logs
+- `valid_loss`: the cross entropy of the hidden tokens, in samples with a signal
+- `valid_baseline_loss`: the loss of always predicting the tokens' overall frequencies, which a useful model has to beat
+- `valid_visible_loss`: the cross entropy of the tokens that aren't hidden
+- `valid_noise_loss`: the cross entropy of the hidden tokens, in samples without a signal
+- `valid_accuracy`: the fraction of the hidden tokens that are predicted correctly, without counting the token of silence
+
 ### Tune
 In addition, the train project consists of a tuning script for performing a distributed hyper-parameter search with Ray Tune. 
 It is recommended that multiple GPU's are available for an efficient search.
