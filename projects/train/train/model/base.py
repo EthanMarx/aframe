@@ -38,7 +38,7 @@ class AframeBase(pl.LightningModule):
         # our hyperparameters to our logdir;
         self.model = arch
         self.metric = metric
-        self.save_hyperparameters(ignore=["arch", "metric"])
+        self.save_hyperparameters(ignore=["arch", "metric", "tokenizer"])
 
     def forward(self, X: Tensor) -> Tensor:
         """
@@ -163,6 +163,13 @@ class AframeBase(pl.LightningModule):
             sync_dist=True,
         )
 
+    def optimizer_params(self):
+        """
+        Override this method to optimize groups of parameters with
+        different settings
+        """
+        return self.model.parameters()
+
     def configure_optimizers(self):
         world_size = self.trainer.world_size
 
@@ -171,7 +178,7 @@ class AframeBase(pl.LightningModule):
         lr = self.hparams.learning_rate * world_size
         logger.info(f"Scaled lr by {world_size} to {lr}")
         optimizer = torch.optim.AdamW(
-            self.model.parameters(), lr, weight_decay=self.hparams.weight_decay
+            self.optimizer_params(), lr, weight_decay=self.hparams.weight_decay
         )
         scheduler = torch.optim.lr_scheduler.OneCycleLR(
             optimizer,

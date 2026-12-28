@@ -1,0 +1,129 @@
+# Pretrains a transformer to predict the tokens of the clean signal within
+# noisy strain, part of which is hidden from it. The tokens come from a frozen
+# tokenizer trained with fsq_tokenizer.yaml, whose architecture and data
+# arguments have to match the ones here.
+#
+# commented args represent values filled out
+# by train task at run time. To build a functional
+# standalone config, add these in
+
+model:
+  class_path: train.model.MaskedPretraining
+  init_args:
+    # architecture
+    arch:
+      class_path: architectures.pretraining.MaskedTokenTransformer
+      init_args:
+        # product of the tokenizer's levels
+        num_tokens: 1000
+        dim: 384
+        num_layers: 6
+        num_heads: 6
+        # the first layers attend within each interferometer
+        num_local_layers: 2
+        embed_layers: [2, 2, 2]
+        embed_kernel_size: 7
+        dropout: 0.1
+    tokenizer:
+      class_path: architectures.autoencoder.FSQAutoencoder
+      init_args:
+        levels: [8, 5, 5, 5]
+        layers: [2, 2, 2]
+        kernel_size: 7
+        per_ifo: true
+    # best.ckpt from training the tokenizer
+    # tokenizer_checkpoint:
+
+    # each token starts a hidden span with this probability,
+    # which hides a bit more than half of them
+    mask_prob: 0.05
+    # 16 tokens are 0.125 s
+    mask_span: 16
+    # weight of the loss at tokens that aren't hidden
+    visible_weight: 4.0
+
+    # optimization params
+    weight_decay: 0.01
+    learning_rate: 0.0005
+    pct_lr_ramp: 0.0033
+data:
+  class_path: train.data.pretraining.MaskedPretrainingAframeDataset
+  init_args:
+    # loading args
+    # background_dir:
+    # waveforms_dir:
+    # ifos:
+
+    # dataloading args
+    batch_size: 64
+    batches_per_epoch: 500
+    num_files_per_batch: 10
+    # Used for loading waveforms from disk
+    chunks_per_epoch: 1
+    chunk_size: 10000
+
+    # preprocessing args
+    # kernel_length:
+    asd_length: 8
+    # fduration:
+    # highpass:
+    # lowpass:
+    fftlength: null
+
+    # augmentation args
+    # the other samples are only noise
+    waveform_prob: 0.9
+    left_pad: 0.25
+    right_pad: 0.05
+    snr_sampler:
+      class_path: ml4gw.distributions.LogUniform
+      init_args:
+        low: 4
+        high: 100
+    # See train.yaml for loading waveforms from disk vs generating them
+    waveform_sampler:
+      class_path: train.data.waveforms.WaveformLoader
+    # Extrinsic parameter distributions
+    dec:
+      class_path: ml4gw.distributions.Cosine
+    psi:
+      class_path: torch.distributions.Uniform
+      init_args:
+        low: 0
+        high: 3.14159
+        validate_args: false
+    phi:
+      class_path: torch.distributions.Uniform
+      init_args:
+        low: 0
+        high: 6.28318
+        validate_args: false
+    # validation args
+    valid_stride: 0.5
+    num_valid_views: 3
+    valid_livetime: 3600
+trainer:
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      name: lightning_logs
+      flush_logs_every_n_steps: 10
+  callbacks:
+    # custom model checkpoint for saving and
+    # exporting best model at end of training
+    - class_path: train.callbacks.ModelCheckpoint
+      init_args:
+        monitor: "valid_loss"
+        mode: "min"
+        save_top_k: 1
+        save_last: true
+        auto_insert_metric_name: false
+    - class_path: train.callbacks.SaveAugmentedBatch
+  # devices: set by the pipeline from train_gpus / train_num_gpus
+  precision: bf16-mixed
+  gradient_clip_val: 1.0
+  accelerator: auto
+  max_epochs: 120
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 20
+  benchmark: true

@@ -17,22 +17,24 @@ class CleanSignalAframeDataset(BaseAframeDataset):
     represent silence.
     """
 
-    @torch.no_grad()
-    def inject(
-        self, X: Tensor, waveforms: Tensor | None = None
-    ) -> tuple[Tensor, None]:
+    def sample_signals(
+        self, X: Tensor, asds: Tensor, waveforms: Tensor | None = None
+    ) -> Tensor:
+        """
+        Signals to add to each sample of the background `X`, before whitening.
+        They're zero for the samples that don't get one.
+        """
         if self.waveforms_from_disk and waveforms is None:
             raise ValueError(
                 "Waveforms should be passed to the `inject` method "
                 "if waveforms are being loaded from disk, got None"
             )
 
-        X, asds = self.asd_estimator(X)
-        X = torch.zeros_like(X)
+        signals = torch.zeros_like(X)
         mask = torch.rand(len(X), device=X.device) < self.hparams.waveform_prob
         N = mask.sum().item()
         if not N:
-            return self.whitener(X, asds), None
+            return signals
 
         if self.waveforms_from_disk:
             idx = torch.randperm(len(waveforms))[:N]
@@ -50,10 +52,18 @@ class CleanSignalAframeDataset(BaseAframeDataset):
         # the waveforms already in `on_before_batch_transfer`
         if not self.waveforms_from_disk:
             responses = self.slice_waveforms(responses)
-        X[mask] = sample_kernels(
+        signals[mask] = sample_kernels(
             responses, kernel_size=X.size(-1), coincident=True
         )
-        return self.whitener(X, asds), None
+        return signals
+
+    @torch.no_grad()
+    def inject(
+        self, X: Tensor, waveforms: Tensor | None = None
+    ) -> tuple[Tensor, None]:
+        X, asds = self.asd_estimator(X)
+        signals = self.sample_signals(X, asds, waveforms)
+        return self.whitener(signals, asds), None
 
     def inject_views(self, X: Tensor, signals: Tensor) -> Tensor:
         return super().inject_views(torch.zeros_like(X), signals)

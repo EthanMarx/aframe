@@ -37,6 +37,19 @@ class AframeCLI(LightningCLI):
             apply_on="parse",
         )
 
+        # pretraining also has a tokenizer, which needs the same arguments
+        parser.link_arguments(
+            "data.num_ifos",
+            "model.init_args.tokenizer.init_args.num_ifos",
+            apply_on="instantiate",
+        )
+        for name in ("kernel_length", "sample_rate"):
+            parser.link_arguments(
+                f"data.init_args.{name}",
+                f"model.init_args.tokenizer.init_args.{name}",
+                apply_on="parse",
+            )
+
         parser.link_arguments(
             "data.init_args.valid_stride",
             "model.init_args.metric.init_args.stride",
