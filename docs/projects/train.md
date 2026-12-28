@@ -108,6 +108,13 @@ Validation hides the same parts of the same strain every epoch, and logs
 - `valid_noise_loss`: the cross entropy of the hidden tokens, in samples without a signal
 - `valid_accuracy`: the fraction of the hidden tokens that are predicted correctly, without counting the token of silence
 
+#### Example: Training a pretrained classifier
+`projects/train/configs/fsq_classifier.yaml` trains a classifier that starts from the pretrained transformer. Its data is the same as in the default configuration, and so is what its exported model returns, so both can be compared with the pipeline's inference and plots. The pretraining's checkpoint is given by
+```
+--model.pretrained_checkpoint <pretraining save_dir>/best.ckpt
+```
+or by `pretrained_checkpoint` in a copy of the configuration, which the pipeline can use as its `train_config`. The architecture and the preprocessing arguments must be the ones from pretraining. With `null` instead of a path, the same model is trained from random weights, to see what pretraining is worth.
+
 ### Tune
 In addition, the train project consists of a tuning script for performing a distributed hyper-parameter search with Ray Tune. 
 It is recommended that multiple GPU's are available for an efficient search.

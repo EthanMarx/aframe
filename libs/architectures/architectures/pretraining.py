@@ -7,6 +7,7 @@ from torch import Tensor
 from architectures import Architecture
 from architectures.autoencoder import ResNet1DEncoder
 from architectures.networks import TransformerBlock
+from architectures.supervised import SupervisedArchitecture
 
 
 class StrainEmbedder(torch.nn.Module):
@@ -200,3 +201,59 @@ class MaskedTokenTransformer(Architecture):
             Logits of the token at each position
         """
         return self.head(self.features(X, mask, generator))
+
+
+class SupervisedTokenTransformer(
+    MaskedTokenTransformer, SupervisedArchitecture
+):
+    """
+    Classifier made of a `MaskedTokenTransformer` whose output layer, instead
+    of predicting tokens, turns the average of its features over all positions
+    into a detection statistic.
+
+    All of its other weights have the same names and shapes as in a
+    `MaskedTokenTransformer` with the same arguments, so they can come from
+    pretraining. It takes the same arguments, except for `num_tokens`.
+    """
+
+    def __init__(
+        self,
+        num_ifos: int,
+        sample_rate: float,
+        kernel_length: float,
+        dim: int,
+        num_layers: int,
+        num_heads: int,
+        num_local_layers: int = 0,
+        embed_layers: list[int] = (2, 2, 2),
+        embed_kernel_size: int = 7,
+        dropout: float = 0.0,
+        norm_layer: NormLayer | None = None,
+    ) -> None:
+        super().__init__(
+            num_ifos,
+            sample_rate,
+            kernel_length,
+            num_tokens=1,
+            dim=dim,
+            num_layers=num_layers,
+            num_heads=num_heads,
+            num_local_layers=num_local_layers,
+            embed_layers=embed_layers,
+            embed_kernel_size=embed_kernel_size,
+            dropout=dropout,
+            norm_layer=norm_layer,
+        )
+        # nothing is masked in classification
+        del self.mask_emb
+
+    def embed(
+        self, X: Float[Tensor, "batch num_ifos time"]
+    ) -> Float[Tensor, "batch dim"]:
+        """Average of the transformer's output over all positions"""
+        return self.features(X).mean(1)
+
+    def forward(
+        self, X: Float[Tensor, "batch num_ifos time"]
+    ) -> Float[Tensor, "batch 1"]:
+        return self.head(self.embed(X))

@@ -1,0 +1,124 @@
+# Trains a classifier that starts from a transformer pretrained with
+# fsq_pretraining.yaml, whose architecture and preprocessing arguments have to
+# match the ones here. The exported model returns a detection statistic, like
+# the one that train.yaml trains.
+#
+# commented args represent values filled out
+# by train task at run time. To build a functional
+# standalone config, add these in
+
+model:
+  class_path: train.model.PretrainedAframe
+  init_args:
+    # architecture
+    arch:
+      class_path: architectures.pretraining.SupervisedTokenTransformer
+      init_args:
+        dim: 384
+        num_layers: 6
+        num_heads: 6
+        num_local_layers: 2
+        embed_layers: [2, 2, 2]
+        embed_kernel_size: 7
+        dropout: 0.1
+    # best.ckpt from pretraining, or null to train the
+    # same model without pretraining
+    # pretrained_checkpoint:
+
+    # learning rate of the pretrained weights relative to the output layer's
+    pretrained_lr_scale: 0.3
+    metric:
+      class_path: train.metrics.TimeSlideAUROC
+      init_args:
+        max_fpr: 1e-3
+        pool_length: 8
+
+    # optimization params
+    weight_decay: 0.01
+    learning_rate: 0.0003
+    pct_lr_ramp: 0.004
+# Same data as in train.yaml, except for the size and number of batches
+data:
+  class_path: train.data.supervised.TimeDomainSupervisedAframeDataset
+  init_args:
+    # loading args
+    # background_dir:
+    # waveforms_dir:
+    # ifos:
+
+    # dataloading args
+    batch_size: 128
+    batches_per_epoch: 4000
+    num_files_per_batch: 10
+    # Used for loading waveforms from disk
+    chunks_per_epoch: 10
+    chunk_size: 10000
+
+    # preprocessing args
+    # kernel_length:
+    asd_length: 8
+    # fduration:
+    # highpass:
+    # lowpass:
+    fftlength: null
+
+    # augmentation args
+    waveform_prob: 0.277
+    swap_prob: 0.014
+    mute_prob: 0.055
+    left_pad: 0.25
+    right_pad: 0.05
+    snr_sampler:
+      class_path: ml4gw.distributions.PowerLaw
+      init_args:
+        minimum: 4
+        maximum: 100
+        index: -3
+    # See train.yaml for loading waveforms from disk vs generating them
+    waveform_sampler:
+      class_path: train.data.waveforms.WaveformLoader
+    # Extrinsic parameter distributions
+    dec:
+      class_path: ml4gw.distributions.Cosine
+    psi:
+      class_path: torch.distributions.Uniform
+      init_args:
+        low: 0
+        high: 3.14159
+        validate_args: false
+    phi:
+      class_path: torch.distributions.Uniform
+      init_args:
+        low: 0
+        high: 6.28318
+        validate_args: false
+    # validation args
+    valid_stride: 0.5
+    num_valid_views: 5
+    min_valid_duration: 15000
+    valid_livetime: 57600
+trainer:
+  logger:
+    class_path: lightning.pytorch.loggers.CSVLogger
+    init_args:
+      name: lightning_logs
+      flush_logs_every_n_steps: 10
+  callbacks:
+    # custom model checkpoint for saving and
+    # exporting best model at end of training
+    - class_path: train.callbacks.ModelCheckpoint
+      init_args:
+        monitor: "valid_auroc"
+        mode: "max"
+        save_top_k: 1
+        save_last: true
+        auto_insert_metric_name: false
+    - class_path: train.callbacks.SaveAugmentedBatch
+  # devices: set by the pipeline from train_gpus / train_num_gpus
+  precision: bf16-mixed
+  gradient_clip_val: 1.0
+  accelerator: auto
+  max_epochs: 25
+  check_val_every_n_epoch: 1
+  log_every_n_steps: 20
+  benchmark: true

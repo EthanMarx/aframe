@@ -166,7 +166,8 @@ class AframeBase(pl.LightningModule):
     def optimizer_params(self):
         """
         Override this method to optimize groups of parameters with
-        different settings
+        different settings. A group's learning rate is multiplied by its
+        `lr_scale`, if it has one.
         """
         return self.model.parameters()
 
@@ -183,7 +184,10 @@ class AframeBase(pl.LightningModule):
         scheduler = torch.optim.lr_scheduler.OneCycleLR(
             optimizer,
             pct_start=self.hparams.pct_lr_ramp,
-            max_lr=lr,
+            max_lr=[
+                lr * group.get("lr_scale", 1.0)
+                for group in optimizer.param_groups
+            ],
             total_steps=self.trainer.estimated_stepping_batches,
         )
         scheduler_config = {"scheduler": scheduler, "interval": "step"}

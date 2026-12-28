@@ -8,7 +8,7 @@ from train.model.base import AframeBase
 
 Tensor = torch.Tensor
 
-# The tokenizer only knows signals that were processed in the same way
+# A trained model only knows strain that was processed in the same way
 PREPROCESSING_ARGS = (
     "ifos",
     "sample_rate",
@@ -19,6 +19,38 @@ PREPROCESSING_ARGS = (
     "highpass",
     "lowpass",
 )
+
+
+def load_checkpoint(path: str) -> tuple[dict[str, Tensor], dict]:
+    """
+    Loads the weights of the architecture and the arguments of the dataset
+    from a checkpoint of an `AframeBase` model's training
+    """
+    # The checkpoint has pickled objects in its hyperparameters
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    prefix = "model."
+    weights = {
+        name.removeprefix(prefix): value
+        for name, value in checkpoint["state_dict"].items()
+        if name.startswith(prefix)
+    }
+    return weights, checkpoint["datamodule_hyper_parameters"]
+
+
+def check_preprocessing(name: str, data_args: dict, trained_args: dict):
+    """
+    Raises an error if data isn't preprocessed in the way it was when the
+    model called `name` was trained
+    """
+    for arg in PREPROCESSING_ARGS:
+        ours, theirs = data_args[arg], trained_args[arg]
+        if arg == "ifos":
+            ours, theirs = list(ours), list(theirs)
+        if ours != theirs:
+            raise ValueError(
+                f"The {name} was trained with {arg}={theirs}, but "
+                f"the data has {arg}={ours}"
+            )
 
 
 def span_mask(
@@ -109,20 +141,11 @@ class MaskedPretraining(AframeBase):
                 f"{arch.samples_per_token}"
             )
 
-        # The checkpoint has pickled objects in its hyperparameters
-        checkpoint = torch.load(
-            tokenizer_checkpoint, map_location="cpu", weights_only=False
+        weights, self.tokenizer_data_args = load_checkpoint(
+            tokenizer_checkpoint
         )
-        prefix = "model."
-        tokenizer.load_state_dict(
-            {
-                name.removeprefix(prefix): value
-                for name, value in checkpoint["state_dict"].items()
-                if name.startswith(prefix)
-            }
-        )
+        tokenizer.load_state_dict(weights)
         self.tokenizer = tokenizer.requires_grad_(False).eval()
-        self.tokenizer_data_args = checkpoint["datamodule_hyper_parameters"]
 
         self.visible_loss = MeanMetric()
         self.noise_loss = MeanMetric()
@@ -130,16 +153,11 @@ class MaskedPretraining(AframeBase):
         self.token_usage = CodebookUsage(arch.num_tokens)
 
     def setup(self, stage: str) -> None:
-        data_args = self.trainer.datamodule.hparams
-        for name in PREPROCESSING_ARGS:
-            ours, theirs = data_args[name], self.tokenizer_data_args[name]
-            if name == "ifos":
-                ours, theirs = list(ours), list(theirs)
-            if ours != theirs:
-                raise ValueError(
-                    f"The tokenizer was trained with {name}={theirs}, but "
-                    f"the data has {name}={ours}"
-                )
+        check_preprocessing(
+            "tokenizer",
+            self.trainer.datamodule.hparams,
+            self.tokenizer_data_args,
+        )
 
     def train(self, mode: bool = True):
         super().train(mode)
