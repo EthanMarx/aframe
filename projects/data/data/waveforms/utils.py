@@ -72,7 +72,7 @@ def calc_segment_injection_times(
 
 def compute_psds(background: Path, ifos: list[str], df: float) -> torch.Tensor:
     """Calculate PSDs from a background file written by `fetch-data`"""
-    background = TimeSeriesDict.read(background, path=ifos)
+    background = TimeSeriesDict.read(background, ifos)
     psds = []
     for ifo in ifos:
         psd = background[ifo].psd(1 / df, window="hann", method="median")
