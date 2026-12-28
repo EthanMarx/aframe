@@ -149,12 +149,16 @@ class EndO3RatesAndPopsBBH(AframePrior):
     def to_waveform_parameters(
         self, samples: dict[str, torch.Tensor]
     ) -> dict[str, torch.Tensor]:
+        # IMRPhenomPv2 returns NaNs if the masses are equal to within rounding,
+        # which in single precision is about one waveform in a thousand
+        samples = {key: value.double() for key, value in samples.items()}
         mass_1 = samples["mass_1"]
         # Inverse CDF of p(mass_2) ~ mass_2 between min_mass and mass_1
         mass_2 = torch.sqrt(
             self.min_mass**2
             + samples["mass_2_quantile"] * (mass_1**2 - self.min_mass**2)
         )
+        mass_2 = torch.minimum(mass_2, mass_1 * (1 - 1e-6))
         mass_1 = mass_1 * (1 + samples["redshift"])
         mass_2 = mass_2 * (1 + samples["redshift"])
 
